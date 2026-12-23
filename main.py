@@ -80,6 +80,49 @@ method_box.pack(side="right")
 method_box.current(0)
 method_box.bind("<<ComboboxSelected>>", update_preview)
 
+# ┌── Codex 新增 · 帧率控制下排的对照视频，倍速仍由底部菜单独立控制
+fps_choice = tk.StringVar(value="Original")
+fps_options = {}
+
+def change_output_fps(label):
+	v = player.video
+	if v is None or v.source_fps is None:
+		return
+	was_playing = playing.get()
+	pause()
+	if v.set_output_fps(fps_options[label]):
+		if v.source_index(v.last) != strip.source_last:
+			strip.load(strip.path, v)
+		else:
+			strip.draw()
+		update_preview()
+	else:
+		fps_choice.set(next(name for name, rate in fps_options.items() if rate == v.fps))
+		messagebox.showerror("AFrameGen", "Cannot read frames at this rate.", parent=root)
+	if was_playing and v.position < v.last:
+		toggle_play()
+	root.focus_set()
+
+fps_box = ttk.OptionMenu(toolbar, fps_choice, "Original", "Original", command=change_output_fps)
+fps_box.configure(state="disabled", width=20)
+fps_box.pack(side="right", padx=(0, 10))
+
+def reset_output_fps(v):
+	# 每次换片都回到原始帧率。严格比较原始值，不把 29.97 向上取整到 30。
+	fps_options.clear()
+	original = "Original"
+	if v.source_fps is not None:
+		number = f"{v.source_fps:.3f}".rstrip("0").rstrip(".")
+		original = f"Original ({number} FPS)"
+	fps_options[original] = v.source_fps
+	fps_options.update({f"{rate} FPS": rate for rate in (30, 60, 120)})
+	fps_box.set_menu(original, *fps_options)
+	for index, rate in enumerate(fps_options.values()):
+		if index and v.last_at(rate) < 2:
+			fps_box["menu"].entryconfigure(index, state="disabled")
+	fps_box.configure(state="normal")
+# └── Codex 结束 · 帧率菜单
+
 
 #######
 
@@ -110,6 +153,9 @@ def open_video(video_path):
 	v = player.video
 	if not isfinite(v.fps) or v.fps <= 0:
 		v.fps = 30.0
+	# ┌── Codex 新增 · 按新片源刷新可选帧率
+	reset_output_fps(v)
+	# └── Codex 结束 · 刷新帧率
 	strip.load(str(video_path), v)
 	for control in playback_buttons:
 		control.configure(state="normal")

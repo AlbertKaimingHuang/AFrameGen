@@ -75,8 +75,12 @@ class Filmstrip:
         self.samples.clear()
         self.draw()
         self.stop, self.messages = Event(), Queue()
-        Thread(target=sample, args=(path,video.last,self.count,self.stop,self.messages),
+        # ┌── Codex 新增 · 缩略图解码器使用原片帧号，降帧后以实际预览终点为准
+        self.path = path
+        self.source_last = video.source_index(video.last)
+        Thread(target=sample, args=(path,self.source_last,self.count,self.stop,self.messages),
                daemon=True).start()
+        # └── Codex 结束 · 时间轴抽样终点
         self.poll = self.canvas.after(30,self.receive)
 
     def receive(self):
