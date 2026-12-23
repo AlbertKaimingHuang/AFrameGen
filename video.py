@@ -44,3 +44,17 @@ class Video:
 
 	def close(self):
 		self.cap.release()
+
+class Player:
+	def __init__(self):
+		self.video = None
+
+	def open(self, path):
+		v = Video(path)
+		if not v.seek(1):
+			v.close()
+			return False
+		if self.video is not None:
+			self.video.close()
+		self.video = v
+		return True
