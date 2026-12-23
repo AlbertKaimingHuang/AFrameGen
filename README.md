@@ -5,7 +5,7 @@
 | 方法 | 对应任务 | 代码 |
 |---|---|---|
 | Frame Average | Task 1 | `framegen.frame_average` |
-| Optical Flow：双向 Farnebäck 光流，变形到中间时刻后等权融合 | Task 2 | `framegen.optical_flow_based` |
+| Optical Flow：双向 DIS 光流，变形到中间时刻后等权融合 | Task 2 | `framegen.optical_flow_based` |
 | Flow + Occlusion：在上一方法的基础上，按光度误差调整融合权重 | Task 3 | `framegen.occlusion_aware` |
 | RIFE：预训练模型 | Task 4 | `rife.py` |
 

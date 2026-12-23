@@ -7,13 +7,11 @@ def frame_average(frame0, frame2):
 
 # ┌── Claude 新增 · Task 2 光流插帧：估计双向光流 → 变形到中间时刻 → 融合
 def estimate_flow(frame0, frame2):
-	"""Farneback 稠密光流，返回 (0→2, 2→0)，单位为像素。"""
+	"""DIS 稠密光流（OpenCV，medium 预设），返回 (0→2, 2→0)，单位为像素。"""
 	gray0 = cv2.cvtColor(frame0, cv2.COLOR_BGR2GRAY)
 	gray2 = cv2.cvtColor(frame2, cv2.COLOR_BGR2GRAY)
-	def flow(a, b):
-		return cv2.calcOpticalFlowFarneback(a, b, None, pyr_scale=0.5, levels=5, winsize=21,
-				iterations=3, poly_n=7, poly_sigma=1.5, flags=0)
-	return flow(gray0, gray2), flow(gray2, gray0)
+	dis = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM)
+	return dis.calc(gray0, gray2, None), dis.calc(gray2, gray0, None)
 
 def warp_to_middle(frame, flow, iterations=3):
 	"""把一帧反向变形到中间时刻，返回 (变形结果 float32, 有效掩码 bool, 采样坐标)。
@@ -52,7 +50,7 @@ def optical_flow_based(frame0, frame2):
 # └── Claude 结束 · Task 2 光流插帧
 
 # ┌── Claude 新增 · Task 3 遮挡处理：光流、变形、无效位置的处理与 Task 2 相同，只改融合权重
-def reliability(source, target, flow, coords, sigma=5.0):
+def reliability(source, target, flow, coords, sigma=20.0):
 	"""中间帧每个位置上，source 一侧预测的可靠性，范围 (0, 1]。
 
 	coords 是 source 中的采样坐标 p。沿完整光流走到 target 的 p + flow(p)，
