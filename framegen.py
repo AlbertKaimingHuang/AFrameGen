@@ -1,8 +1,9 @@
 import numpy as np
 
-def frame_average(frame1, frame2):
-	output = (frame1.astype(np.float32) + frame2.astype(np.float32)) / 2
+def frame_average(frame0, frame2):
+	output = (frame0.astype(np.float32) + frame2.astype(np.float32)) / 2
 	return output
 
-def aframegen():
-	pass
+def optical_flow_based(frame0, frame2):
+	# need to finish
+	return frame0
