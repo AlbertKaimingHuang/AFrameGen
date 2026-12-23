@@ -4,6 +4,9 @@
 用法：
 	python evaluate.py 视频路径 [--start 起始帧] [--width 640] [--out output]
 
+RIFE 需要 PyTorch 和权重（见 third_party/rife/SOURCE.md），缺少时自动跳过。
+有 GPU 时画质和图片用 GPU 结果，另外再测一次 CPU 耗时，便于与其他方法公平比较。
+
 取 61 个连续帧，偶数帧作为输入，30 个奇数帧只用于评估。输出：
 	summary.md            平均 PSNR 与耗时表，含硬件、分辨率和帧号
 	psnr.csv              每个生成帧的 PSNR
@@ -23,11 +26,12 @@ import cv2
 import numpy as np
 
 import framegen
+import rife
 
 COUNT = 61
-WARMUP = 2
+WARMUP = 5
 
-# 新方法（如 Task 4 的预训练模型）加到这里即可，接口为 f(frame0, frame2) -> 中间帧，BGR、0~255
+# 新方法加到这里即可，接口为 f(frame0, frame2) -> 中间帧，BGR、0~255。RIFE 在 main 中按环境加入
 METHODS = {
 	"Frame Average": framegen.frame_average,
 	"Optical Flow": framegen.optical_flow_based,
@@ -83,7 +87,7 @@ def psnr(prediction, truth):
 	return float("inf") if mse == 0 else -10 * np.log10(mse)
 
 def evaluate(method, frames):
-	"""返回 (30 个生成帧, 各帧 PSNR, 平均耗时 ms)。计时包含光流估计，不含预热和读写。"""
+	"""返回 (30 个生成帧, 各帧 PSNR, 平均耗时 ms)。计时包含光流估计和 GPU 传输，不含预热、模型加载和读写。"""
 	pairs = [(frames[i], frames[i + 2]) for i in range(0, COUNT - 1, 2)]
 	for pair in pairs[:WARMUP]:
 		method(*pair)
@@ -95,6 +99,16 @@ def evaluate(method, frames):
 		outputs.append(output)
 	scores = [psnr(o, frames[2 * k + 1]) for k, o in enumerate(outputs)]
 	return outputs, scores, elapsed / len(pairs) * 1000
+
+def rife_methods():
+	"""返回 (参与对比的 RIFE, 只用于补测 CPU 耗时的 RIFE)，模型在这里加载，不计入耗时。"""
+	reason = rife.unavailable_reason()
+	if reason:
+		print(f"跳过 RIFE：{reason}")
+		return {}, {}
+	if rife.has_gpu():
+		return {"RIFE": rife.load("cuda")}, {"RIFE (CPU)": rife.load("cpu")}
+	return {"RIFE": rife.load("cpu")}, {}
 
 def cpu_name():
 	try:
@@ -214,17 +228,23 @@ def save_video(path, frames, results, loops):
 
 
 # ── 汇总 ──
-def summarize(args, frames, size, fps, results, example, failure, warnings):
+def summarize(args, frames, size, fps, results, timing_only, example, failure, warnings):
 	h, w = frames[0].shape[:2]
 	lines = ["# 评估结果", "", "| 方法 | 平均 PSNR (dB) | 平均耗时 (ms/帧) |", "|---|---|---|"]
-	lines += [f"| {name} | {np.mean(scores):.2f} | {ms:.1f} |" for name, (_, scores, ms) in results.items()]
+	lines += [f"| {name} | {np.mean(scores):.2f} | {ms:.1f} |" for name, (_, scores, ms) in {**results, **timing_only}.items()]
+	hardware = [f"{cpu_name()}，OpenCV {cv2.__version__}，{cv2.getNumThreads()} 线程"]
+	if "RIFE" in results:
+		import torch
+		hardware.append(f"PyTorch {torch.__version__}，CPU {torch.get_num_threads()} 线程")
+		if timing_only:
+			hardware.append(f"GPU {torch.cuda.get_device_name(0)}（只用于 RIFE 一行，其余均为 CPU）")
 	lines += ["",
 		f"- 视频：{args.video.name}，原始分辨率 {size[0]}×{size[1]}，{fps:.2f} fps",
 		f"- 片段：原视频第 {args.start}–{args.start + COUNT - 1} 帧，重新编号为 0–{COUNT - 1}",
 		f"- 评估分辨率：{w}×{h}" + ("（INTER_AREA 缩小）" if (w, h) != size else "（未缩放）"),
 		f"- 评估帧：{COUNT // 2} 个奇数帧，PSNR 在视频编码之前计算",
-		f"- 计时：预热 {WARMUP} 次后取 {COUNT // 2} 帧的平均值，含光流估计，不含读写",
-		f"- 硬件：{cpu_name()}，OpenCV {cv2.__version__}，{cv2.getNumThreads()} 线程",
+		f"- 计时：预热 {WARMUP} 次后取 {COUNT // 2} 帧的平均值，含光流估计和 GPU 传输，不含模型加载和读写",
+		f"- 硬件：{'；'.join(hardware)}",
 		f"- 图中的典型帧：{example}；失败案例：{failure}"]
 	lines += [f"- **警告：** {text}" for text in warnings]
 	return "\n".join(lines) + "\n"
@@ -245,10 +265,15 @@ def main():
 
 	frames, size, fps = read_frames(args.video, args.start, args.width)
 	warnings = check_sequence(frames, fps)
-	results = {}
-	for name, method in METHODS.items():
-		print(f"正在评估 {name} …", flush=True)
-		results[name] = evaluate(method, frames)
+	neural, neural_cpu = rife_methods()
+	def run(methods):
+		scores = {}
+		for name, method in methods.items():
+			print(f"正在评估 {name} …", flush=True)
+			scores[name] = evaluate(method, frames)
+		return scores
+	results = run({**METHODS, **neural})
+	timing_only = run(neural_cpu)
 
 	# 按 Task 3 方法的分数排序：中位数作为典型帧，最低分作为失败案例
 	order = np.argsort(results["Flow + Occlusion"][1])
@@ -263,7 +288,7 @@ def main():
 			writer.writerow([2 * k + 1, *(f"{r[1][k]:.4f}" for r in results.values())])
 	save_figures(args.out, frames, results, example, failure)
 	save_video(args.out / "comparison.mp4", frames, results, args.loops)
-	summary = summarize(args, frames, size, fps, results, example, failure, warnings)
+	summary = summarize(args, frames, size, fps, results, timing_only, example, failure, warnings)
 	(args.out / "summary.md").write_text(summary, encoding="utf-8")
 	print("\n" + summary + f"\n结果已保存到 {args.out.resolve()}")
 

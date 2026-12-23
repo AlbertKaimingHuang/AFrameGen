@@ -9,6 +9,7 @@ from video import Player
 from framegen import frame_average
 from framegen import optical_flow_based
 from framegen import occlusion_aware
+import rife
 #######
 
 # ┌── Codex 新增 · 窗口和时间轴组件
@@ -70,6 +71,10 @@ methods = {
 	"Optical Flow Based Frame Generation": optical_flow_based,
 	"Optical Flow + Occlusion Handling": occlusion_aware,
 }
+# ┌── Claude 新增 · 有权重和 PyTorch 时才显示 RIFE
+if rife.unavailable_reason() is None:
+	methods["RIFE (Pretrained)"] = rife.interpolate
+# └── Claude 结束 · RIFE 菜单项
 
 def select_method():
 	framegen_method = methods[method_box.get()]
