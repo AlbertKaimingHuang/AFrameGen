@@ -16,7 +16,7 @@ def estimate_flow(frame0, frame2):
 	return flow(gray0, gray2), flow(gray2, gray0)
 
 def warp_to_middle(frame, flow, iterations=3):
-	"""把一帧反向变形到中间时刻，返回 (变形结果 float32, 有效掩码 bool)。
+	"""把一帧反向变形到中间时刻，返回 (变形结果 float32, 有效掩码 bool, 采样坐标)。
 
 	局部线性运动下，源像素 p 在中间时刻位于 x = p + flow(p) / 2。
 	已知 x 求采样坐标 p，用定点迭代 p ← x - flow(p) / 2，初值 p = x。
@@ -30,20 +30,49 @@ def warp_to_middle(frame, flow, iterations=3):
 		px, py = x - half[..., 0], y - half[..., 1]
 	warped = cv2.remap(frame.astype(np.float32), px, py, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
 	valid = (px >= -0.5) & (px <= w - 0.5) & (py >= -0.5) & (py <= h - 0.5)
-	return warped, valid
+	return warped, valid, (px, py)
 
-def fuse(warped0, valid0, warped2, valid2, fallback):
-	"""两侧都有效时各占一半，只有一侧有效时用该侧，都无效时用 fallback。"""
-	weight0 = valid0.astype(np.float32)[..., None]
-	weight2 = valid2.astype(np.float32)[..., None]
+def fuse(warped0, weight0, warped2, weight2, fallback):
+	"""按权重加权平均，权重都为 0 的位置用 fallback。
+
+	Task 2 直接传入有效掩码：两侧都有效时各占一半，只有一侧有效时用该侧。
+	"""
+	weight0 = weight0.astype(np.float32)[..., None]
+	weight2 = weight2.astype(np.float32)[..., None]
 	total = weight0 + weight2
-	output = (warped0 * weight0 + warped2 * weight2) / np.maximum(total, 1)
+	output = (warped0 * weight0 + warped2 * weight2) / np.where(total > 0, total, 1)
 	return np.where(total > 0, output, fallback)
 
 def optical_flow_based(frame0, frame2):
 	flow02, flow20 = estimate_flow(frame0, frame2)
-	warped0, valid0 = warp_to_middle(frame0, flow02)
-	warped2, valid2 = warp_to_middle(frame2, flow20)
+	warped0, valid0, _ = warp_to_middle(frame0, flow02)
+	warped2, valid2, _ = warp_to_middle(frame2, flow20)
 	# 都无效的位置退回到帧平均
 	return fuse(warped0, valid0, warped2, valid2, frame_average(frame0, frame2))
 # └── Claude 结束 · Task 2 光流插帧
+
+# ┌── Claude 新增 · Task 3 遮挡处理：光流、变形、无效位置的处理与 Task 2 相同，只改融合权重
+def reliability(source, target, flow, coords, sigma=5.0):
+	"""中间帧每个位置上，source 一侧预测的可靠性，范围 (0, 1]。
+
+	coords 是 source 中的采样坐标 p。沿完整光流走到 target 的 p + flow(p)，
+	比较两处颜色：e 为各通道平方差的均值，可靠性为 1 / (1 + e / sigma²)。
+	遮挡或光流出错时两处颜色对不上，可靠性下降。sigma 的单位是灰度级。
+	"""
+	px, py = coords
+	def sample(image, x, y):
+		return cv2.remap(image, x, y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+	motion = sample(flow, px, py)
+	start = sample(source.astype(np.float32), px, py)
+	end = sample(target.astype(np.float32), px + motion[..., 0], py + motion[..., 1])
+	error = np.mean((start - end) ** 2, axis=-1)
+	return 1 / (1 + error / sigma ** 2)
+
+def occlusion_aware(frame0, frame2):
+	flow02, flow20 = estimate_flow(frame0, frame2)
+	warped0, valid0, coords0 = warp_to_middle(frame0, flow02)
+	warped2, valid2, coords2 = warp_to_middle(frame2, flow20)
+	weight0 = valid0 * reliability(frame0, frame2, flow02, coords0)
+	weight2 = valid2 * reliability(frame2, frame0, flow20, coords2)
+	return fuse(warped0, weight0, warped2, weight2, frame_average(frame0, frame2))
+# └── Claude 结束 · Task 3 遮挡处理
