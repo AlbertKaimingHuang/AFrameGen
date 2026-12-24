@@ -8,6 +8,7 @@ from PIL import Image, ImageTk
 from video import Player
 from framegen import frame_average
 from framegen import optical_flow_based
+from framegen import occlusion_aware
 #######
 
 # ┌── Codex 新增 · 窗口和时间轴组件
@@ -67,6 +68,7 @@ def update_preview(event=None):
 methods = {
 	"Frame Average": frame_average,
 	"Optical Flow Based Frame Generation": optical_flow_based,
+	"Optical Flow + Occlusion Handling": occlusion_aware,
 }
 
 def select_method():
