@@ -13,6 +13,7 @@ RIFE 需要 PyTorch 和权重（见 third_party/rife/SOURCE.md），缺少时自
 	task1_example.png     输入帧、帧平均结果与真实帧
 	task2_flow.png        双向光流、变形结果与融合结果
 	task3_reliability.png 可靠性图，以及与 Task 2 的局部对比
+	hud_weight.png        HUD 处理的静止权重，以及与 Task 3 的局部对比
 	task5_crops.png       典型帧和失败案例的局部对比
 	comparison.mp4        60 fps 对比视频
 """
@@ -36,6 +37,7 @@ METHODS = {
 	"Frame Average": framegen.frame_average,
 	"Optical Flow": framegen.optical_flow_based,
 	"Flow + Occlusion": framegen.occlusion_aware,
+	"Flow + Occ. + HUD": framegen.hud_aware,
 }
 
 
@@ -192,6 +194,14 @@ def save_figures(out, frames, results, example, failure):
 	save_image(out / "task3_reliability.png", np.vstack([
 		grid([tile(r0 * 255, "Reliability of input 0"), tile(r2 * 255, "Reliability of input 2")], 2),
 		fit_width(grid([tile(crop(task2, region), "Optical Flow"), tile(crop(task3, region), "Flow + Occlusion"),
+			tile(crop(truth, region), "Ground Truth")], 3), 2 * frame0.shape[1])]))
+
+	hud = framegen.hud_aware(frame0, frame2)
+	still = framegen.still_weight(frame0, frame2, warped0, warped2)
+	region = find_region(np.abs(hud - task3).mean(axis=-1))
+	save_image(out / "hud_weight.png", np.vstack([
+		grid([tile(still * 255, "Still weight (white = keep in place)"), tile(hud, "Flow + Occ. + HUD")], 2),
+		fit_width(grid([tile(crop(task3, region), "Flow + Occlusion"), tile(crop(hud, region), "Flow + Occ. + HUD"),
 			tile(crop(truth, region), "Ground Truth")], 3), 2 * frame0.shape[1])]))
 
 	rows = []

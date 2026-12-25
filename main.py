@@ -9,6 +9,7 @@ from video import Player
 from framegen import frame_average
 from framegen import optical_flow_based
 from framegen import occlusion_aware
+from framegen import hud_aware
 import rife
 #######
 
@@ -70,6 +71,7 @@ methods = {
 	"Frame Average": frame_average,
 	"Optical Flow Based Frame Generation": optical_flow_based,
 	"Optical Flow + Occlusion Handling": occlusion_aware,
+	"Optical Flow + Occlusion + HUD": hud_aware,
 }
 # ┌── Claude 新增 · 有权重和 PyTorch 时才显示 RIFE
 if rife.unavailable_reason() is None:
