@@ -66,11 +66,37 @@ def reliability(source, target, flow, coords, sigma=20.0):
 	error = np.mean((start - end) ** 2, axis=-1)
 	return 1 / (1 + error / sigma ** 2)
 
-def occlusion_aware(frame0, frame2):
+def fuse_by_reliability(frame0, frame2):
+	"""返回 (融合结果, 变形后的 frame0, 变形后的 frame2)。"""
 	flow02, flow20 = estimate_flow(frame0, frame2)
 	warped0, valid0, coords0 = warp_to_middle(frame0, flow02)
 	warped2, valid2, coords2 = warp_to_middle(frame2, flow20)
 	weight0 = valid0 * reliability(frame0, frame2, flow02, coords0)
 	weight2 = valid2 * reliability(frame2, frame0, flow20, coords2)
-	return fuse(warped0, weight0, warped2, weight2, frame_average(frame0, frame2))
+	output = fuse(warped0, weight0, warped2, weight2, frame_average(frame0, frame2))
+	return output, warped0, warped2
+
+def occlusion_aware(frame0, frame2):
+	return fuse_by_reliability(frame0, frame2)[0]
 # └── Claude 结束 · Task 3 遮挡处理
+
+# ┌── Claude 新增 · HUD 处理（课程要求之外的扩展）：固定在屏幕上的血条、准星等不随背景运动
+def still_weight(frame0, frame2, warped0, warped2, window=5, sigma=8.0):
+	"""每个位置用“静止”代替光流结果的权重，范围 [0, 1)。
+
+	still 是两个输入帧同一位置的平方差，moving 是两个变形结果的平方差，都在 window×window 内取平均。
+	still 更小说明“这里没动”更能解释前后两帧，此时权重为 moving² / (moving² + still²)，否则为 0。
+	sigma 的单位是灰度级，避免两者都很小时被噪声左右。
+	"""
+	def error(a, b):
+		squared = np.mean((a.astype(np.float32) - b.astype(np.float32)) ** 2, axis=-1)
+		return cv2.blur(squared, (window, window)) + sigma ** 2
+	still, moving = error(frame0, frame2), error(warped0, warped2)
+	return np.where(still < moving, moving ** 2 / (moving ** 2 + still ** 2), 0)
+
+def hud_aware(frame0, frame2):
+	"""在 Task 3 的结果上，把判断为静止的位置换成两帧平均。"""
+	output, warped0, warped2 = fuse_by_reliability(frame0, frame2)
+	weight = still_weight(frame0, frame2, warped0, warped2)[..., None]
+	return output * (1 - weight) + frame_average(frame0, frame2) * weight
+# └── Claude 结束 · HUD 处理

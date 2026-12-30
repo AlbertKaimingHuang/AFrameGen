@@ -7,6 +7,7 @@
 | Frame Average | Task 1 | `framegen.frame_average` |
 | Optical Flow：双向 DIS 光流，变形到中间时刻后等权融合 | Task 2 | `framegen.optical_flow_based` |
 | Flow + Occlusion：在上一方法的基础上，按光度误差调整融合权重 | Task 3 | `framegen.occlusion_aware` |
+| Flow + Occ. + HUD：在上一方法的基础上，让固定在屏幕上的 HUD 保持原位 | 课程要求之外的扩展 | `framegen.hud_aware` |
 | RIFE：预训练模型 | Task 4 | `rife.py` |
 
 Task 5 的评估由 `evaluate.py` 完成。
@@ -15,7 +16,7 @@ Task 5 的评估由 `evaluate.py` 完成。
 
 - Python 3.10 或更高版本。已在 Windows 11 上用 Python 3.10、3.12 和 3.13 运行，尚未在 macOS 和 Linux 上测试。
 - 图形界面需要 tkinter，Windows 的官方 Python 安装包自带。
-- 前三种方法只用 CPU。RIFE 可以用 CPU，也可以用 NVIDIA GPU。
+- 除 RIFE 外的方法只用 CPU。RIFE 可以用 CPU，也可以用 NVIDIA GPU。
 
 ## 安装
 
@@ -101,6 +102,7 @@ python evaluate.py 视频路径 --start 起始帧
 | `task1_example.png` | 输入帧、帧平均结果和真实帧 |
 | `task2_flow.png` | 双向光流、变形结果和插帧结果 |
 | `task3_reliability.png` | 可靠性图，以及与 Task 2 的局部对比 |
+| `hud_weight.png` | HUD 处理的静止权重，以及与 Task 3 的局部对比 |
 | `task5_crops.png` | 典型帧和失败案例的局部对比 |
 | `comparison.mp4` | 60 fps 对比视频 |
 
@@ -114,7 +116,7 @@ python evaluate.py 视频路径 --start 起始帧
 main.py            图形界面
 video.py           视频读取、定位和输出帧率
 filmstrip.py       缩略图时间轴
-framegen.py        Task 1–3 的插帧方法
+framegen.py        Task 1–3 的插帧方法和 HUD 处理
 rife.py            Task 4：调用 RIFE
 evaluate.py        Task 5：评估、作图和对比视频
 third_party/rife/  RIFE 官方推理代码（未修改）
